@@ -7,7 +7,8 @@ import {
 } from 'lucide-react'
 import { initialProducts } from './data'
 import type { CartItem, Product } from './types'
-import { isSupabaseConfigured } from './lib/supabase'
+import { UserManager } from './AuthGate'
+import type { Profile } from './AuthGate'
 
 type Page = 'Dashboard' | 'POS Billing' | 'Products' | 'Inventory' | 'Purchases' | 'Customers' | 'Suppliers' | 'Expenses' | 'Reports' | 'Users & Roles' | 'Settings'
 const nav: { label: Page; icon: typeof LayoutDashboard; group: string }[] = [
@@ -28,13 +29,15 @@ const money = (n: number) => new Intl.NumberFormat('en-PK', { style: 'currency',
 type Sale = { time: string; total: number; items: CartItem[]; payment: string; discount: number }
 type Store = { products: Product[]; sales: Sale[] }
 const storageKey = 'supermart-demo-v02'
-function readStore(): Store {
-  try { const raw = localStorage.getItem(storageKey); if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed.products) && Array.isArray(parsed.sales)) return parsed } } catch {}
+function readStore(key: string): Store {
+  try { const raw = localStorage.getItem(key); if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed.products) && Array.isArray(parsed.sales)) return parsed } } catch {}
   return { products: initialProducts, sales: [] }
 }
-export default function App() {
+export default function App({profile,onSignOut}:{profile:Profile;onSignOut:()=>Promise<void>}) {
+  const key=storageKey+':'+profile.id
+  const isSuper=profile.role==='super_admin'
   const [page, setPage] = useState<Page>('Dashboard')
-  const [store, setStore] = useState<Store>(readStore)
+  const [store, setStore] = useState<Store>(()=>readStore(key))
   const { products, sales } = store
   const [error, setError] = useState('')
   const [editId, setEditId] = useState<number | null>(null)
@@ -43,7 +46,7 @@ export default function App() {
   const [newBarcode, setNewBarcode] = useState('')
   const [newCategory, setNewCategory] = useState('General')
   const save = (next: Store) => {
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); setStore(next); setError(''); return true }
+    try { localStorage.setItem(key, JSON.stringify(next)); setStore(next); setError(''); return true }
     catch { setError('Data could not be saved. Check browser storage settings.'); return false }
   }
   const [cart, setCart] = useState<CartItem[]>([])
@@ -106,12 +109,12 @@ export default function App() {
     <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
       <div className="brand"><div className="brand-mark"><ShoppingBag size={21}/></div><div><strong>SuperMart</strong><small>POINT OF SALE</small></div><button className="mobile-close" onClick={() => setMobileNav(false)}><X size={18}/></button></div>
       <div className="store-switch"><div className="store-icon">SM</div><div><b>SuperMart Store</b><small>Single Store · Pakistan</small></div><ChevronDown size={15}/></div>
-      {['OVERVIEW','SALES','CATALOG','MANAGEMENT','INSIGHTS','SYSTEM'].map(group => <div className="nav-group" key={group}><p>{group}</p>{nav.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} className={`nav-item ${page === item.label ? 'active' : ''}`} onClick={() => {setPage(item.label); setQuery(''); setCategory('All'); setError(''); setMobileNav(false)}}><Icon size={18}/><span>{item.label}</span>{item.label === 'Inventory' && <i className="nav-count">{products.filter(p=>p.stock<=10).length}</i>}</button> })}</div>)}
-      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><Activity size={17}/></div><b>Need assistance?</b><span>Contact your system administrator.</span></div><button className="nav-item"><LogOut size={18}/><span>Sign out</span></button></div>
+      {['OVERVIEW','SALES','CATALOG','MANAGEMENT','INSIGHTS','SYSTEM'].map(group => <div className="nav-group" key={group}><p>{group}</p>{nav.filter(n => n.group === group && (isSuper || !['Users & Roles','Settings'].includes(n.label))).map(item => { const Icon = item.icon; return <button key={item.label} className={`nav-item ${page === item.label ? 'active' : ''}`} onClick={() => {setPage(item.label); setQuery(''); setCategory('All'); setError(''); setMobileNav(false)}}><Icon size={18}/><span>{item.label}</span>{item.label === 'Inventory' && <i className="nav-count">{products.filter(p=>p.stock<=10).length}</i>}</button> })}</div>)}
+      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><Activity size={17}/></div><b>Need assistance?</b><span>Contact your system administrator.</span></div><button className="nav-item" onClick={()=>void onSignOut()}><LogOut size={18}/><span>Sign out</span></button></div>
     </aside>
     {mobileNav && <div className="scrim" onClick={() => setMobileNav(false)} />}
     <main className="main-area">
-      <header className="topbar"><button className="icon-btn mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="crumb">Workspace <span>/</span> <b>{page}</b></div><div className="top-actions"><div className={"connection"}><i/>{isSupabaseConfigured ? 'Cloud not connected' : 'Local test mode'}</div><button className="icon-btn" aria-label="Notifications"><Bell size={19}/><i className="notification-dot"/></button><div className="user-chip"><div className="avatar">AD</div><div><b>Admin User</b><small>Administrator</small></div><ChevronDown size={15}/></div></div></header>
+      <header className="topbar"><button className="icon-btn mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="crumb">Workspace <span>/</span> <b>{page}</b></div><div className="top-actions"><div className={"connection"}><i/>Authenticated · Local test data</div><button className="icon-btn" aria-label="Notifications"><Bell size={19}/><i className="notification-dot"/></button><div className="user-chip"><div className="avatar">AD</div><div><b>{profile.full_name || profile.email}</b><small>{isSuper?'Super Admin':'Admin'}</small></div><ChevronDown size={15}/></div></div></header>
       <div className="content">{error && !showAdd && <div role="alert" className="inline-notice">{error}</div>}
         {page === 'Dashboard' && <Dashboard products={products} sales={sales} onNavigate={setPage}/>}
         {page === 'POS Billing' && <section><PageHeading title="POS Billing" subtitle="Create a new sale and process customer payments."/><div className="pos-layout"><div className="panel product-browser"><div className="search-row"><div className="searchbox"><Search size={17}/><input placeholder="Search product, SKU or scan barcode..." value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && filtered[0]) addToCart(filtered[0])}}/></div><button className="outline-btn" onClick={() => setCategory('All')}>All products</button></div><div className="category-tabs">{categories.map(c => <button key={c} className={category === c ? 'selected' : ''} onClick={() => setCategory(c)}>{c}</button>)}</div><div className="product-grid">{filtered.map(p => <button className="product-tile" key={p.id} onClick={() => addToCart(p)}><div className="product-emoji">{p.category === 'Dairy' ? '🥛' : p.category === 'Bakery' ? '🍞' : p.category === 'Beverages' ? '🧃' : p.category === 'Snacks' ? '🍪' : '🛒'}</div><b>{p.name}</b><span>{p.sku}</span><strong>{money(p.price)}</strong><small>{p.stock} in stock</small></button>)}</div></div><div className="panel cart-panel"><div className="panel-head"><div><h3>Current order</h3><p>{cart.length} different products</p></div><button className="text-btn" onClick={() => setCart([])}>Clear</button></div><div className="cart-items">{cart.length ? cart.map(item => <div className="cart-line" key={item.id}><div className="cart-product"><b>{item.name}</b><small>{money(item.price)} / {item.unit}</small></div><div className="qty-control"><button onClick={() => item.quantity === 1 ? removeItem(item.id) : updateQty(item.id,-1)}>−</button><b>{item.quantity}</b><button onClick={() => updateQty(item.id,1)}>+</button></div><strong>{money(item.price * item.quantity)}</strong></div>) : <div className="empty-cart"><ShoppingCart size={32}/><b>Your cart is empty</b><span>Select products to start a sale</span></div>}</div><div className="bill-summary"><div><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="discount-row"><label>Discount (PKR)</label><input type="number" min="0" value={discount} onChange={e => setDiscount(Math.max(0,Number(e.target.value)))}/></div><div className="total-row"><span>Total payable</span><strong>{money(total)}</strong></div><label className="field-label">Payment method</label><select value={payment} onChange={e => setPayment(e.target.value)}><option>Cash</option><option>Card</option><option>Bank transfer</option><option>Other</option></select><label className="field-label">Amount received (PKR)</label><input type="number" min="0" value={paid || ''} onChange={e => setPaid(Number(e.target.value))} placeholder={String(total)}/><button className="primary-btn checkout-btn" onClick={checkout}><CreditCard size={17}/> Complete sale</button>{checkoutMessage && <div className="inline-notice">{checkoutMessage}</div>}<button className="print-btn" onClick={() => window.print()}><Printer size={16}/> Print current view</button></div></div></div></section>}
@@ -122,10 +125,10 @@ export default function App() {
         {page === 'Suppliers' && <Placeholder title="Suppliers" desc="Manage supplier contacts and purchase relationships." icon={Truck}/>}
         {page === 'Expenses' && <Placeholder title="Expenses" desc="Track operating expenses for your store." icon={Wallet}/>}
         {page === 'Reports' && <Placeholder title="Reports & Analytics" desc="Review sales, margins, stock movement and cashier performance." icon={BarChart3}/>}
-        {page === 'Users & Roles' && <Placeholder title="Users & Roles" desc="Manage administrator and cashier access permissions." icon={Users}/>}
-        {page === 'Settings' && <section><PageHeading title="Settings" subtitle="Configure your store preferences."/><div className="panel settings-panel"><h3>Store profile</h3><div className="form-grid"><label>Store name<input defaultValue="SuperMart Store"/></label><label>Currency<select defaultValue="PKR"><option>PKR</option><option>USD</option></select></label><label>Country<input defaultValue="Pakistan"/></label><label>Receipt footer<input defaultValue="Thank you for shopping with us!"/></label></div><div className="settings-status"><Check size={16}/> Settings preview only — connect the database to save changes.</div></div></section>}
+        {page === 'Users & Roles' && isSuper && <UserManager/>}
+        {page === 'Settings' && isSuper && <section><PageHeading title="Settings" subtitle="Configure your store preferences."/><div className="panel settings-panel"><h3>Store profile</h3><div className="form-grid"><label>Store name<input defaultValue="SuperMart Store"/></label><label>Currency<select defaultValue="PKR"><option>PKR</option><option>USD</option></select></label><label>Country<input defaultValue="Pakistan"/></label><label>Receipt footer<input defaultValue="Thank you for shopping with us!"/></label></div><div className="settings-status"><Check size={16}/> Settings preview only — connect the database to save changes.</div></div></section>}
       </div>
-      <footer className="footer"><span>© 2026 SuperMart POS</span><span>Version 0.2.0 · Local test data</span></footer>
+      <footer className="footer"><span>© 2026 SuperMart POS</span><span>Version 0.3.0 · Local test data</span></footer>
     </main>
     {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><div className="modal" onClick={e => e.stopPropagation()}><div className="modal-head"><div><h3>{editId === null ? 'Add product' : 'Edit product'}</h3><p>Saved in this browser for testing.</p></div><button className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>Product name<input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Sugar 1kg"/></label><label>SKU<input value={newSku} onChange={e=>setNewSku(e.target.value)} placeholder="e.g. GRO-003"/></label><label>Sale price (PKR)<input type="number" value={newPrice} onChange={e=>setNewPrice(e.target.value)} placeholder="0"/></label><label>Barcode<input value={newBarcode} onChange={e=>setNewBarcode(e.target.value)}/></label><label>Category<input value={newCategory} onChange={e=>setNewCategory(e.target.value)}/></label><label>Cost price<input type="number" min="0" value={newCost} onChange={e=>setNewCost(e.target.value)}/></label><label>Stock quantity<input type="number" min="0" value={newStock} onChange={e=>setNewStock(e.target.value)}/></label>{error && <div role="alert" className="inline-notice">{error}</div>}<div className="modal-actions"><button className="outline-btn" onClick={()=>setShowAdd(false)}>Cancel</button><button className="primary-btn" onClick={addProduct}>Save product</button></div></div></div>}
   </div>
